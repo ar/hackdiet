@@ -23,7 +23,7 @@ Usage:
 
 Options (before the weight/note, or with a viewing command):
   --file PATH                   Log file (default: HACKDIET_FILE or ./hackdiet.md)
-  --date YYYY-MM-DD              Record a past date instead of today
+  --date DATE                   Record for YYYY-MM-DD or yesterday
   --png PATH                    Also export the chart as PNG
   --no-graph                    Only print the summary
   --kitty                       Force Kitty graphics on a terminal
@@ -82,6 +82,9 @@ fn parse(args: Vec<String>) -> Result<Options> {
                 match flag.as_str() {
                     "--file" => opt.file = value.into(),
                     "--png" => opt.png = Some(value.into()),
+                    "--date" if value == "yesterday" => {
+                        opt.date = Some(Local::now().date_naive().pred_opt().unwrap());
+                    }
                     _ => opt.date = Some(NaiveDate::parse_from_str(value, "%Y-%m-%d")?),
                 }
             }

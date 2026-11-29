@@ -37,7 +37,7 @@ fn daily_workflow_updates_in_place_and_recomputes_history() {
     let yesterday = (Local::now().date_naive() - Duration::days(1)).to_string();
     ok(
         dir,
-        &["--no-graph", "--date", &yesterday, "84", "first | note"],
+        &["--no-graph", "--date", "yesterday", "84", "first | note"],
     );
     let text = ok(dir, &["--no-graph", "83.5", "after a walk"]);
     assert!(text.contains("Weekly loss         0.35 kg/week"));
@@ -48,6 +48,7 @@ fn daily_workflow_updates_in_place_and_recomputes_history() {
     assert!(text.contains("Estimated deficit   772 kcal/day"));
     let log = fs::read_to_string(dir.join("hackdiet.md")).unwrap();
     assert_eq!(log.lines().filter(|l| l.starts_with("| 20")).count(), 2);
+    assert!(log.contains(&format!("| {yesterday} |")));
     assert!(log.contains("after a walk"));
     assert!(log.contains("first \\| note"));
     ok(dir, &["--no-graph", "83.0", ""]);

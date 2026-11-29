@@ -140,7 +140,7 @@ The parent directory must exist. `--file PATH` overrides this setting:
 
 ```sh
 hackdiet --file personal.md 83.5
-hackdiet --date 2026-09-28 83.7 missed yesterday
+hackdiet --date yesterday 83.7 missed yesterday
 hackdiet --no-graph 83.5
 hackdiet --png month.png this
 ```
