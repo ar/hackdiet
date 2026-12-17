@@ -107,8 +107,13 @@ Chart panels follow the order of the tables in the Markdown file. Move a
 section, including its table, to move its panel. Metrics with identical bounds
 share a panel at the position of the first metric with a rating in the selected
 period. Its legend follows the same table order. Other ranges
-get their own panels. All panels share the weight and exercise date axis. Dated
-event labels in the Events panel line up with amber dashed lines in every panel.
+get their own panels. All panels share the same date axis.
+
+On the weight chart, events appear as small amber tags above the date axis.
+A dot marks the event date even if you skipped that day's weigh-in. Overlapping
+tags stack, and very long labels are shortened on the chart only. Exercise and
+rating charts mark event dates with amber dashed lines. When the selected period
+has no weight plot, events appear in their own panel.
 Ratings and events can also be viewed on their own, including before your first
 weigh-in. The text summary lists each metric’s latest score in the selected
 period and the date it was recorded.

@@ -89,6 +89,7 @@ impl<'a> Timeline<'a> {
         >,
         low: f64,
         high: f64,
+        show_events: bool,
     ) -> Result<()> {
         for date in self
             .start
@@ -103,6 +104,9 @@ impl<'a> Timeline<'a> {
                 4,
                 RGBColor(42, 49, 59).mix(0.3).stroke_width(1),
             ))?;
+        }
+        if !show_events {
+            return Ok(());
         }
         let mut previous = None;
         for &(date, _) in &self.events {
@@ -124,6 +128,71 @@ impl<'a> Timeline<'a> {
 
 const EVENT_COLOR: RGBColor = RGBColor(142, 93, 37);
 
+const TAG_ROW: u32 = 40;
+const WIDTH: i32 = 1200;
+const MARGIN: i32 = 24;
+const Y_AXIS: i32 = 75;
+
+struct EventTag {
+    x: i32,
+    left: i32,
+    right: i32,
+    row: usize,
+    caption: String,
+}
+
+fn event_tags(
+    timeline: &Timeline,
+    range: std::ops::Range<f64>,
+    right_axis: i32,
+) -> Result<Vec<EventTag>> {
+    // Use the same inclusive pixel bounds as ChartBuilder before sizing the image.
+    let axis = plotters::coord::types::RangedCoordf64::from(range);
+    let bounds = (MARGIN + Y_AXIS, WIDTH - MARGIN - right_axis - 1);
+    let font = ("sans-serif", 18).into_font();
+    let mut ends = Vec::new();
+    let mut tags = Vec::new();
+    for &(date, name) in &timeline.events {
+        let x = axis.map(&timeline.x(date), bounds);
+        let mut caption = format!("{} · {name}", date.format("%d %b"));
+        let measure = |text: &str| -> Result<i32> { Ok(font.box_size(text)?.0 as i32 + 26) };
+        let available = bounds.1 - bounds.0 - 8;
+        if measure(&caption)? > available {
+            let mut shortened = String::new();
+            for ch in caption.chars() {
+                shortened.push(ch);
+                if measure(&format!("{shortened}…"))? > available {
+                    shortened.pop();
+                    break;
+                }
+            }
+            shortened.push('…');
+            caption = shortened;
+        }
+        let width = measure(&caption)?;
+        let left = (x - width / 2).clamp(bounds.0 + 4, bounds.1 - width - 4);
+        let right = left + width;
+        // Events arrive in date order, so only the last tag in each row matters.
+        let row = ends
+            .iter()
+            .position(|end| left >= end + 8)
+            .unwrap_or(ends.len());
+        if row == ends.len() {
+            ends.push(right);
+        } else {
+            ends[row] = right;
+        }
+        tags.push(EventTag {
+            x,
+            left,
+            right,
+            row,
+            caption,
+        });
+    }
+    Ok(tags)
+}
+
 pub fn render(
     path: &Path,
     days: &[Day],
@@ -138,7 +207,17 @@ pub fn render(
     let ink = RGBColor(42, 49, 59);
     let sunday = ink.mix(0.3).stroke_width(1);
     let combined = !days.is_empty() && !exercise.is_empty();
-    let weight_height = if days.is_empty() { 0 } else { 600 };
+    let span = (end - start).num_days().max(1) as f64;
+    let x_range = -0.4..span + 0.4;
+    let right_axis = if height.is_some() { Y_AXIS } else { 0 };
+    let tags = if days.is_empty() {
+        Vec::new()
+    } else {
+        event_tags(timeline, x_range.clone(), right_axis)?
+    };
+    // The first row fits in the existing lower padding.
+    let extra = tags.iter().map(|tag| tag.row as u32).max().unwrap_or(0) * TAG_ROW;
+    let weight_height = if days.is_empty() { 0 } else { 600 + extra };
     let exercise_height = if combined {
         240
     } else if exercise.is_empty() {
@@ -146,7 +225,7 @@ pub fn render(
     } else {
         600
     };
-    let event_height = if timeline.events.is_empty() {
+    let event_height = if timeline.events.is_empty() || !days.is_empty() {
         0
     } else {
         50 + timeline.events.len() as u32 * 28
@@ -159,7 +238,7 @@ pub fn render(
         Panel::Metrics(min, max) => metric_height(timeline.groups[&(min, max)].len()),
     };
     let image_height = timeline.panels.iter().map(panel_height).sum();
-    let root = BitMapBackend::new(path, (1200, image_height)).into_drawing_area();
+    let root = BitMapBackend::new(path, (WIDTH as u32, image_height)).into_drawing_area();
     root.fill(&bg)?;
     let mut remaining = root.clone();
     let mut areas = BTreeMap::new();
@@ -168,8 +247,6 @@ pub fn render(
         areas.insert(*panel, area);
         remaining = rest;
     }
-    let span = (end - start).num_days().max(1) as f64;
-    let x_range = -0.4..span + 0.4;
     let label = |x: &f64| {
         if *x < 0.0 || *x > (end - start).num_days() as f64 || (x - x.round()).abs() > 0.01 {
             return String::new();
@@ -178,8 +255,7 @@ pub fn render(
         date.format(if span > 365.0 { "%b %Y" } else { "%d %b" })
             .to_string()
     };
-    let right_axis = if height.is_some() { 75 } else { 0 };
-    if !timeline.events.is_empty() {
+    if event_height > 0 {
         let events = &areas[&Panel::Events];
         events.draw(&Text::new(
             format!("Events  |  {}", stats::period_label(start, end)),
@@ -191,7 +267,7 @@ pub fn render(
         let chart = ChartBuilder::on(&strip)
             .margin_left(24)
             .margin_right(24)
-            .y_label_area_size(75)
+            .y_label_area_size(Y_AXIS)
             .right_y_label_area_size(right_axis)
             .build_cartesian_2d(x_range.clone(), 0..rows)?;
         for (i, &(date, name)) in timeline.events.iter().enumerate() {
@@ -216,10 +292,10 @@ pub fn render(
         let area = &areas[&Panel::Metrics(min, max)];
         let (heading, panel) = area.split_vertically(30 * group.len() as u32 + 12);
         let mut chart = ChartBuilder::on(&panel)
-            .margin(24)
+            .margin(MARGIN)
             .margin_top(8)
             .x_label_area_size(50)
-            .y_label_area_size(75)
+            .y_label_area_size(Y_AXIS)
             .right_y_label_area_size(right_axis)
             .build_cartesian_2d(x_range.clone(), f64::from(min)..f64::from(max))?;
         chart
@@ -232,7 +308,7 @@ pub fn render(
             .disable_x_mesh()
             .max_light_lines(0)
             .draw()?;
-        timeline.guides(&mut chart, min.into(), max.into())?;
+        timeline.guides(&mut chart, min.into(), max.into(), true)?;
         let colors = [
             RGBColor(30, 109, 155),
             RGBColor(155, 71, 132),
@@ -307,10 +383,10 @@ pub fn render(
             .map(|d| d.average.max(d.kcal as f64))
             .fold(1.0, f64::max);
         let mut chart = ChartBuilder::on(&panel)
-            .margin(24)
+            .margin(MARGIN)
             .margin_top(8)
             .x_label_area_size(50)
-            .y_label_area_size(75)
+            .y_label_area_size(Y_AXIS)
             .right_y_label_area_size(right_axis)
             .build_cartesian_2d(x_range.clone(), 0.0..max * 1.08)?;
         chart
@@ -329,7 +405,7 @@ pub fn render(
                 Rectangle::new([(x - 0.32, 0.0), (x + 0.32, d.kcal as f64)], bar.filled())
             },
         ))?;
-        timeline.guides(&mut chart, 0.0, max * 1.08)?;
+        timeline.guides(&mut chart, 0.0, max * 1.08, true)?;
         chart.draw_series(LineSeries::new(
             exercise
                 .iter()
@@ -435,13 +511,16 @@ pub fn render(
         .flat_map(|d| [d.trend, d.weight.unwrap_or(d.trend)])
         .fold(f64::NEG_INFINITY, f64::max);
     let padding = ((max - min) * 0.18).max(0.2);
-    let weight_range = (min - padding)..(max + padding);
+    // Extend the lower bound by one row per collision, preserving pixels per kg.
+    let plot_pixels = 600 - 142 - 8 - MARGIN - 50 - 1;
+    let extension = (max - min + 2.0 * padding) * f64::from(extra) / f64::from(plot_pixels);
+    let weight_range = (min - padding - extension)..(max + padding);
     let height_squared = height.map(|cm| (cm / 100.0).powi(2));
     let mut chart = ChartBuilder::on(&plot)
-        .margin(24)
+        .margin(MARGIN)
         .margin_top(8)
         .x_label_area_size(50)
-        .y_label_area_size(75)
+        .y_label_area_size(Y_AXIS)
         .right_y_label_area_size(right_axis)
         .build_cartesian_2d(x_range.clone(), weight_range.clone())?
         .set_secondary_coord(
@@ -473,7 +552,7 @@ pub fn render(
             .axis_style(RGBColor(160, 165, 170))
             .draw()?;
     }
-    timeline.guides(&mut chart, weight_range.start, weight_range.end)?;
+    timeline.guides(&mut chart, weight_range.start, weight_range.end, false)?;
     let x = |d: &Day| (d.date - start).num_days() as f64;
     chart.draw_series(LineSeries::new(
         days.iter().map(|d| (x(d), d.trend)),
@@ -514,6 +593,22 @@ pub fn render(
                 )
         },
     ))?;
+    let bottom = chart.plotting_area().get_pixel_range().1.end;
+    let amber = RGBColor(252, 232, 192);
+    for tag in tags {
+        let y = bottom - 23 - tag.row as i32 * TAG_ROW as i32;
+        let (a, b) = (tag.left + 12, tag.right - 12);
+        root.draw(&Rectangle::new([(a, y - 12), (b, y + 12)], amber.filled()))?;
+        for cx in [a, b] {
+            root.draw(&Circle::new((cx, y), 12, amber.filled()))?;
+        }
+        root.draw(&Text::new(
+            tag.caption,
+            (a + 1, y - 9),
+            ("sans-serif", 18).into_font().color(&EVENT_COLOR),
+        ))?;
+        root.draw(&Circle::new((tag.x, y + 16), 4, EVENT_COLOR.filled()))?;
+    }
     root.present()?;
     Ok(image_height)
 }

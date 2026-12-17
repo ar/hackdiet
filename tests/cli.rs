@@ -175,6 +175,31 @@ fn decimal_metrics_roundtrip_and_plot_without_truncation() {
 }
 
 #[test]
+fn weight_chart_shares_a_row_for_spaced_events_and_stacks_collisions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let first = (Local::now().date_naive() - Duration::days(6)).to_string();
+    let chart = || fs::read(dir.join("chart.png")).unwrap();
+    let height = |png: &[u8]| u32::from_be_bytes(png[20..24].try_into().unwrap());
+
+    ok(dir, &["height", "171"]);
+    ok(dir, &["--png", "chart.png", "83.5"]);
+    let plain = chart();
+    ok(dir, &["--date", &first, "event", "Vacation"]);
+    ok(dir, &["--png", "chart.png"]);
+    let vacation = chart();
+    assert!(vacation != plain);
+    assert_eq!(height(&vacation), 600);
+
+    ok(dir, &["--png", "chart.png", "event", "Home"]);
+    assert_eq!(height(&chart()), 600);
+    let long = "Café ".repeat(80);
+    let text = ok(dir, &["--png", "chart.png", "event", long.trim()]);
+    assert!(text.contains(long.trim()));
+    assert_eq!(height(&chart()), 640);
+}
+
+#[test]
 fn personal_scales_and_events_share_a_timeline_without_weigh_ins() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
