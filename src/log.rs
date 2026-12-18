@@ -1,6 +1,6 @@
 use crate::{positive, Result};
 use chrono::NaiveDate;
-use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use std::{collections::BTreeMap, fmt, fs, io::Write, path::Path};
 
 #[cfg(test)]
 const HEADER: &str = "| Date | Weight (kg) | Note |";
@@ -18,11 +18,26 @@ pub struct Workout {
 }
 
 #[derive(Debug)]
+pub struct Rating(pub Vec<f64>);
+
+impl fmt::Display for Rating {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, value) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(":")?;
+            }
+            write!(f, "{value}")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
 pub struct Metric {
     pub name: String,
     pub min: i32,
     pub max: i32,
-    pub ratings: BTreeMap<NaiveDate, (f64, String)>,
+    pub ratings: BTreeMap<NaiveDate, (Rating, String)>,
 }
 
 impl Metric {
@@ -46,15 +61,37 @@ impl Metric {
         })
     }
 
-    pub fn validate(&self, value: f64) -> Result<()> {
-        if !value.is_finite() || !(f64::from(self.min)..=f64::from(self.max)).contains(&value) {
+    pub fn components(&self) -> usize {
+        self.ratings
+            .values()
+            .next()
+            .map_or(1, |(rating, _)| rating.0.len())
+    }
+
+    pub fn parse_rating(&self, input: &str) -> Result<Rating> {
+        let mut values = Vec::new();
+        for part in input.split(':') {
+            let value: f64 = part
+                .parse()
+                .map_err(|_| format!("Invalid rating '{input}' for {}", self.name))?;
+            if !(f64::from(self.min)..=f64::from(self.max)).contains(&value) {
+                return Err(format!(
+                    "Each value for {} must be between {} and {}",
+                    self.name, self.min, self.max
+                )
+                .into());
+            }
+            values.push(value);
+        }
+        if !self.ratings.is_empty() && values.len() != self.components() {
             return Err(format!(
-                "{} must be between {} and {}",
-                self.name, self.min, self.max
+                "{} expects {} value(s) per rating",
+                self.name,
+                self.components()
             )
             .into());
         }
-        Ok(())
+        Ok(Rating(values))
     }
 }
 
@@ -231,8 +268,7 @@ impl Log {
                 }
                 if let Section::Metric(code) = &section {
                     let metric = metrics.get_mut(code).unwrap();
-                    let value = row[1].parse()?;
-                    metric.validate(value)?;
+                    let value = metric.parse_rating(&row[1])?;
                     if metric
                         .ratings
                         .insert(date, (value, row[2].clone()))

@@ -98,6 +98,20 @@ Ratings accept floating-point decimals within the defined bounds and retain thei
 precision when saved and plotted. The value column has room for four decimal
 places in typical ratings and expands for longer values.
 
+To plot several values together, separate them with colons. For example, define
+blood pressure once, then record the two values in the same order each day.
+
+```sh
+hackdiet metric define bp 0 25 "Blood pressure"
+hackdiet --date yesterday metric bp 12.5:7.5
+hackdiet metric bp 13:8
+```
+
+The first reading sets the number of values for that metric. Each value must
+fit the same bounds. The chart labels the lines by position, so Blood pressure
+[1] tracks 12.5 then 13, and Blood pressure [2] tracks 7.5 then 8. The Markdown
+table and text summary keep the values together as `13:8`.
+
 Recording a rating again replaces the value for that date. As with weight, omit
 the note to keep it or pass `""` to clear it. A zero is a recorded score. Skipped
 dates leave gaps. Events append, so several can share a date. To correct an

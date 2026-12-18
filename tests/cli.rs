@@ -137,6 +137,47 @@ fn workouts_append_independently_of_weight_and_render_in_both_views() {
 }
 
 #[test]
+fn multiple_values_share_a_metric_and_plot_independently() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    ok(
+        dir,
+        &["metric", "define", "bp", "0", "25", "Blood pressure"],
+    );
+    ok(
+        dir,
+        &["--date", "yesterday", "metric", "bp", "12.5:7.5", "morning"],
+    );
+    ok(dir, &["metric", "bp", "13:8"]);
+    let summary = ok(dir, &["--png", "before.png"]);
+    assert!(summary.contains("13:8"));
+    assert_eq!(summary.matches("Blood pressure").count(), 1);
+
+    // Keep the latest reading (and thus the legend) unchanged.
+    ok(dir, &["--date", "yesterday", "metric", "bp", "12.5:9"]);
+    ok(dir, &["--png", "after.png"]);
+    assert_ne!(
+        fs::read(dir.join("before.png")).unwrap(),
+        fs::read(dir.join("after.png")).unwrap()
+    );
+
+    let file = dir.join("hackdiet.md");
+    let saved = fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("12.5:9"));
+    assert!(saved.contains("morning"));
+    for invalid in [
+        "13", "13:8:4", ":8", "13:", "13::8", "13:NaN", "13:26", "-1:8",
+    ] {
+        assert!(!run(dir, &["metric", "bp", invalid]).status.success());
+        assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    }
+    let corrupt = saved.replace("13:8", "13");
+    fs::write(&file, &corrupt).unwrap();
+    assert!(!run(dir, &["metric", "bp", "14:9"]).status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), corrupt);
+}
+
+#[test]
 fn decimal_metrics_roundtrip_and_plot_without_truncation() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

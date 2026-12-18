@@ -17,7 +17,7 @@ Usage:
   hackdiet last [N]              N complete months before this month
   hackdiet exercise 300 [note...] Append a workout with estimated active kcal
   hackdiet metric define CODE MIN MAX NAME   Define a scale with integer bounds
-  hackdiet metric CODE VALUE [note...]       Record or replace a daily rating
+  hackdiet metric CODE VALUE [note...]       Record or replace a daily rating (e.g. 4 or 13:8)
   hackdiet event LABEL                       Mark a dated event on the chart
   hackdiet height 171            Save height in centimeters for BMI
 
@@ -39,7 +39,7 @@ enum Action {
     Height(f64),
     Exercise(log::Workout),
     Define(String, log::Metric),
-    Rating(String, f64, Option<String>),
+    Rating(String, String, Option<String>),
     Event(String),
 }
 
@@ -111,7 +111,7 @@ fn parse(args: Vec<String>) -> Result<Options> {
                     }
                     (_, [code, value, note @ ..]) if code != "define" => Action::Rating(
                         code.clone(),
-                        value.parse()?,
+                        value.clone(),
                         (!note.is_empty()).then(|| note.join(" ")),
                     ),
                     _ => {
@@ -282,14 +282,14 @@ fn run() -> Result<()> {
             let metric = log.metrics.get_mut(&code).ok_or_else(|| {
                 format!("Unknown metric {code}. Use metric define CODE MIN MAX NAME first.")
             })?;
-            metric.validate(value)?;
-            let entry = metric.ratings.entry(date).or_default();
-            entry.0 = value;
-            if let Some(note) = note {
-                entry.1 = note;
-            }
+            let value = metric.parse_rating(&value)?;
+            let message = format!("Recorded {code} on {date}: {value}.");
+            let note = note
+                .or_else(|| metric.ratings.remove(&date).map(|(_, note)| note))
+                .unwrap_or_default();
+            metric.ratings.insert(date, (value, note));
             log.save(&file)?;
-            println!("Recorded {code} on {date}: {value}.");
+            println!("{message}");
             None
         }
         Action::Event(label) => {

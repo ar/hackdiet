@@ -54,7 +54,7 @@ impl<'a> Timeline<'a> {
                         }
                         group.push((*next_style, metric));
                     }
-                    *next_style += 1;
+                    *next_style += metric.components();
                 }
                 Section::Text(_) | Section::Height => {}
             }
@@ -230,12 +230,17 @@ pub fn render(
     } else {
         50 + timeline.events.len() as u32 * 28
     };
-    let metric_height = |count: usize| 240 + 30 * count as u32;
+    let legend_height = |group: &[(usize, &Metric)]| {
+        30 * group
+            .iter()
+            .map(|(_, metric)| metric.components() as u32)
+            .sum::<u32>()
+    };
     let panel_height = |panel: &Panel| match *panel {
         Panel::Weight => weight_height,
         Panel::Exercise => exercise_height,
         Panel::Events => event_height,
-        Panel::Metrics(min, max) => metric_height(timeline.groups[&(min, max)].len()),
+        Panel::Metrics(min, max) => 240 + legend_height(&timeline.groups[&(min, max)]),
     };
     let image_height = timeline.panels.iter().map(panel_height).sum();
     let root = BitMapBackend::new(path, (WIDTH as u32, image_height)).into_drawing_area();
@@ -290,7 +295,7 @@ pub fn render(
     }
     for (&(min, max), group) in &timeline.groups {
         let area = &areas[&Panel::Metrics(min, max)];
-        let (heading, panel) = area.split_vertically(30 * group.len() as u32 + 12);
+        let (heading, panel) = area.split_vertically(legend_height(group) + 12);
         let mut chart = ChartBuilder::on(&panel)
             .margin(MARGIN)
             .margin_top(8)
@@ -315,16 +320,24 @@ pub fn render(
             RGBColor(34, 128, 96),
             RGBColor(178, 94, 45),
         ];
-        for (i, &(style_index, metric)) in group.iter().enumerate() {
+        let series = group.iter().flat_map(|&(style, metric)| {
+            (0..metric.components()).map(move |index| (style + index, metric, index))
+        });
+        for (i, (style_index, metric, index)) in series.enumerate() {
             let color = colors
                 .get(style_index)
                 .map(Color::to_rgba)
                 .unwrap_or_else(|| Palette99::pick(style_index).to_rgba());
             let y = 19 + i as i32 * 30;
             let (latest, (value, _)) = metric.ratings.range(start..=end).next_back().unwrap();
+            let name = if metric.components() == 1 {
+                metric.name.clone()
+            } else {
+                format!("{} [{}]", metric.name, index + 1)
+            };
             let caption = format!(
-                "{}  ·  {min}–{max}   |   {value} on {}",
-                metric.name,
+                "{name}  ·  {min}–{max}   |   {} on {}",
+                value.0[index],
                 latest.format("%d %b %Y")
             );
             heading.draw(&Text::new(
@@ -335,7 +348,7 @@ pub fn render(
             let points = metric
                 .ratings
                 .range(start..=end)
-                .map(|(&date, (value, _))| (timeline.x(date), *value));
+                .map(|(&date, (value, _))| (timeline.x(date), value.0[index]));
             for (a, b) in points
                 .clone()
                 .zip(points.clone().skip(1))
