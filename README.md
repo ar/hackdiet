@@ -94,6 +94,11 @@ hackdiet --date 2026-09-28 metric ws 5
 hackdiet --png month.png this
 ```
 
+To record several metrics for the same day, give each code and value as one
+argument, as in `hackdiet metric en:1 ws:2 load:3.5`. You can use `--date` as
+usual. If any entry is invalid or a code appears twice, nothing is saved.
+Existing notes are preserved. Use the single-metric form to edit a note.
+
 Ratings accept floating-point decimals within the defined bounds and retain their
 precision when saved and plotted. The value column has room for four decimal
 places in typical ratings and expands for longer values.
@@ -105,6 +110,7 @@ blood pressure once, then record the two values in the same order each day.
 hackdiet metric define bp 0 25 "Blood pressure"
 hackdiet --date yesterday metric bp 12.5:7.5
 hackdiet metric bp 13:8
+hackdiet metric bp:13:8 en:4
 ```
 
 The first reading sets the number of values for that metric. Each value must

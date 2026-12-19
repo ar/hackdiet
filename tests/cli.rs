@@ -289,3 +289,33 @@ fn personal_scales_and_events_share_a_timeline_without_weigh_ins() {
     assert!(!run(dir, &["exercise", "100"]).status.success());
     assert_eq!(fs::read_to_string(file).unwrap(), corrupt);
 }
+
+#[test]
+fn batch_ratings_share_a_date_and_save_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    for code in ["a", "b", "c", "bp"] {
+        ok(dir, &["metric", "define", code, "0", "25", code]);
+    }
+    let date = "2024-03-01";
+    ok(dir, &["--date", date, "metric", "a", "5", "at 9:30"]);
+    let output = ok(
+        dir,
+        &["--date", date, "metric", "a:1", "b:2", "c:3.5", "bp:13:8"],
+    );
+    for (code, value) in [("a", "1"), ("b", "2"), ("c", "3.5"), ("bp", "13:8")] {
+        assert!(output.contains(&format!("Recorded {code} on {date}: {value}.")));
+    }
+    let file = dir.join("hackdiet.md");
+    let saved = fs::read_to_string(&file).unwrap();
+    assert_eq!(saved.matches(date).count(), 4);
+    for text in ["at 9:30", "3.5", "13:8"] {
+        assert!(saved.contains(text));
+    }
+    for invalid in ["b", "b:", ":1", "b:26", "unknown:1", "a:3", "bp:13"] {
+        let result = run(dir, &["--date", date, "metric", "a:4", invalid]);
+        assert!(!result.status.success(), "{invalid}");
+        assert!(result.stdout.is_empty());
+        assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    }
+}

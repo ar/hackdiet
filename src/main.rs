@@ -18,6 +18,7 @@ Usage:
   hackdiet exercise 300 [note...] Append a workout with estimated active kcal
   hackdiet metric define CODE MIN MAX NAME   Define a scale with integer bounds
   hackdiet metric CODE VALUE [note...]       Record or replace a daily rating (e.g. 4 or 13:8)
+  hackdiet metric CODE:VALUE [CODE:VALUE...] Record several ratings for one day
   hackdiet event LABEL                       Mark a dated event on the chart
   hackdiet height 171            Save height in centimeters for BMI
 
@@ -39,8 +40,35 @@ enum Action {
     Height(f64),
     Exercise(log::Workout),
     Define(String, log::Metric),
-    Rating(String, String, Option<String>),
+    Ratings(Vec<RatingInput>),
     Event(String),
+}
+
+#[derive(Debug)]
+struct RatingInput {
+    code: String,
+    value: String,
+    note: Option<String>,
+}
+
+fn parse_ratings(args: &[String]) -> Result<Vec<RatingInput>> {
+    let mut seen = std::collections::HashSet::new();
+    let mut ratings = Vec::new();
+    for arg in args {
+        let (code, value) = arg
+            .split_once(':')
+            .filter(|(code, value)| !code.is_empty() && !value.is_empty())
+            .ok_or_else(|| format!("Expected CODE:VALUE, got '{arg}'"))?;
+        if !seen.insert(code) {
+            return Err(format!("Duplicate metric code: {code}").into());
+        }
+        ratings.push(RatingInput {
+            code: code.into(),
+            value: value.into(),
+            note: None,
+        });
+    }
+    Ok(ratings)
 }
 
 struct Options {
@@ -109,14 +137,15 @@ fn parse(args: Vec<String>) -> Result<Options> {
                             log::Metric::new(code, &name.join(" "), min.parse()?, max.parse()?)?,
                         )
                     }
-                    (_, [code, value, note @ ..]) if code != "define" => Action::Rating(
-                        code.clone(),
-                        value.clone(),
-                        (!note.is_empty()).then(|| note.join(" ")),
-                    ),
+                    (_, [first, ..]) if first.contains(':') => Action::Ratings(parse_ratings(rest)?),
+                    (_, [code, value, note @ ..]) if code != "define" => Action::Ratings(vec![RatingInput {
+                        code: code.clone(),
+                        value: value.clone(),
+                        note: (!note.is_empty()).then(|| note.join(" ")),
+                    }]),
                     _ => {
                         return Err(
-                            "Expected metric define CODE MIN MAX NAME or metric CODE VALUE [note]"
+                            "Expected metric define CODE MIN MAX NAME, metric CODE VALUE [note], or metric CODE:VALUE ..."
                                 .into(),
                         )
                     }
@@ -278,18 +307,23 @@ fn run() -> Result<()> {
             println!("Defined metric {code}.");
             None
         }
-        Action::Rating(code, value, note) => {
-            let metric = log.metrics.get_mut(&code).ok_or_else(|| {
-                format!("Unknown metric {code}. Use metric define CODE MIN MAX NAME first.")
-            })?;
-            let value = metric.parse_rating(&value)?;
-            let message = format!("Recorded {code} on {date}: {value}.");
-            let note = note
-                .or_else(|| metric.ratings.remove(&date).map(|(_, note)| note))
-                .unwrap_or_default();
-            metric.ratings.insert(date, (value, note));
+        Action::Ratings(ratings) => {
+            let mut messages = Vec::new();
+            for RatingInput { code, value, note } in ratings {
+                let metric = log.metrics.get_mut(&code).ok_or_else(|| {
+                    format!("Unknown metric {code}. Use metric define CODE MIN MAX NAME first.")
+                })?;
+                let value = metric.parse_rating(&value)?;
+                messages.push(format!("Recorded {code} on {date}: {value}."));
+                let note = note
+                    .or_else(|| metric.ratings.remove(&date).map(|(_, note)| note))
+                    .unwrap_or_default();
+                metric.ratings.insert(date, (value, note));
+            }
             log.save(&file)?;
-            println!("{message}");
+            for message in messages {
+                println!("{message}");
+            }
             None
         }
         Action::Event(label) => {
