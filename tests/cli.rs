@@ -319,3 +319,31 @@ fn batch_ratings_share_a_date_and_save_together() {
         assert_eq!(fs::read_to_string(&file).unwrap(), saved);
     }
 }
+
+#[test]
+fn yesterday_metric_chart_matches_reopening_the_log() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    ok(dir, &["metric", "define", "en", "0", "5", "Energy"]);
+    ok(dir, &["metric", "en", "4"]);
+    ok(dir, &["--png", "before.png"]);
+    ok(
+        dir,
+        &[
+            "--date",
+            "yesterday",
+            "--png",
+            "recorded.png",
+            "metric",
+            "en:2",
+        ],
+    );
+    ok(dir, &["--png", "reopened.png"]);
+    let recorded = fs::read(dir.join("recorded.png")).unwrap();
+    assert!(recorded != fs::read(dir.join("before.png")).unwrap());
+    assert!(recorded == fs::read(dir.join("reopened.png")).unwrap());
+
+    let old = (Local::now().date_naive() - Duration::days(7)).to_string();
+    let summary = ok(dir, &["--date", &old, "metric", "en", "1"]);
+    assert!(summary.contains(&format!("1 ({old})")));
+}

@@ -277,6 +277,12 @@ fn run() -> Result<()> {
     {
         return Err("The log contains a future entry; correct it before continuing".into());
     }
+    // Keep the default view when it already includes the new rating.
+    let view_date = if matches!(opt.action, Action::Ratings(_)) && date >= period(today, None).0 {
+        today
+    } else {
+        date
+    };
     let selection = match opt.action {
         Action::Record(weight, note) => {
             let replaced = log.entries.contains_key(&date);
@@ -341,7 +347,7 @@ fn run() -> Result<()> {
         Action::Show(p) => p,
     };
     drop(_lock);
-    let (start, end) = period(date, selection);
+    let (start, end) = period(view_date, selection);
     let days = stats::days(&log.entries);
     let selected: Vec<_> = days
         .into_iter()

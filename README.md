@@ -171,6 +171,8 @@ hackdiet --png month.png this
 ```
 
 `--date` records or replaces a past entry and shows the week ending on that date.
+For metrics within the last seven calendar days, the graph and summary keep the
+usual week ending today, just as when you run `hackdiet` again.
 Future entries are rejected. The Markdown file looks like this:
 
 ```markdown
