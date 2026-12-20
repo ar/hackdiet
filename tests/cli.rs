@@ -153,9 +153,12 @@ fn multiple_values_share_a_metric_and_plot_independently() {
     assert!(summary.contains("13:8"));
     assert_eq!(summary.matches("Blood pressure").count(), 1);
 
-    // Keep the latest reading (and thus the legend) unchanged.
+    assert!(summary.contains("Change +4.0% / +6.7%"));
+
+    // Keep the latest reading unchanged.
     ok(dir, &["--date", "yesterday", "metric", "bp", "12.5:9"]);
-    ok(dir, &["--png", "after.png"]);
+    let updated = ok(dir, &["--png", "after.png"]);
+    assert!(updated.contains("Change +4.0% / -11.1%"));
     assert_ne!(
         fs::read(dir.join("before.png")).unwrap(),
         fs::read(dir.join("after.png")).unwrap()
@@ -175,6 +178,23 @@ fn multiple_values_share_a_metric_and_plot_independently() {
     fs::write(&file, &corrupt).unwrap();
     assert!(!run(dir, &["metric", "bp", "14:9"]).status.success());
     assert_eq!(fs::read_to_string(&file).unwrap(), corrupt);
+}
+
+#[test]
+fn metric_changes_use_only_recorded_values_in_the_selected_week() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let today = Local::now().date_naive();
+    ok(dir, &["metric", "define", "score", "-10", "10", "Score"]);
+    for (days_ago, value) in [(8, "1:1:1"), (4, "0:-4:3")] {
+        let date = (today - Duration::days(days_ago)).to_string();
+        ok(dir, &["--date", &date, "metric", "score", value]);
+    }
+    assert!(!ok(dir, &[]).contains("Change"));
+    let summary = ok(dir, &["--png", "scores.png", "metric", "score", "2:-2:3"]);
+    assert!(summary.contains("Change N/A / +50.0% / 0.0%"));
+    let log = fs::read_to_string(dir.join("hackdiet.md")).unwrap();
+    assert!(!log.contains(&(today - Duration::days(2)).to_string()));
 }
 
 #[test]

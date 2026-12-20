@@ -369,7 +369,12 @@ fn run() -> Result<()> {
         for metrics in timeline.groups.values() {
             for (_, metric) in metrics {
                 let (date, (value, _)) = metric.ratings.range(start..=end).next_back().unwrap();
-                println!("{:<19} {} ({date})", metric.name, value);
+                let changes = stats::metric_changes(metric, start, end);
+                print!("{:<19} {} ({date})", metric.name, value);
+                if !changes.is_empty() {
+                    print!("  Change {}", changes.join(" / "));
+                }
+                println!();
             }
         }
         for (date, label) in &timeline.events {

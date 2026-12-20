@@ -1,6 +1,30 @@
-use crate::log::Entry;
+use crate::log::{Entry, Metric};
 use chrono::{Datelike, NaiveDate};
 use std::collections::BTreeMap;
+
+pub fn metric_changes(metric: &Metric, start: NaiveDate, end: NaiveDate) -> Vec<String> {
+    let mut readings = metric.ratings.range(start..=end);
+    let (Some((_, (first, _))), Some((_, (last, _)))) = (readings.next(), readings.next_back())
+    else {
+        return Vec::new();
+    };
+    first
+        .0
+        .iter()
+        .zip(&last.0)
+        .map(|(&from, &to)| {
+            // A rise from a negative starting value still has a positive sign.
+            let change = (to - from) / from.abs() * 100.0;
+            if !change.is_finite() {
+                "N/A".to_owned()
+            } else if change == 0.0 {
+                "0.0%".to_owned()
+            } else {
+                format!("{change:+.1}%")
+            }
+        })
+        .collect()
+}
 
 #[derive(Debug)]
 pub struct Day {

@@ -321,9 +321,11 @@ pub fn render(
             RGBColor(178, 94, 45),
         ];
         let series = group.iter().flat_map(|&(style, metric)| {
-            (0..metric.components()).map(move |index| (style + index, metric, index))
+            let changes = stats::metric_changes(metric, start, end);
+            (0..metric.components())
+                .map(move |index| (style + index, metric, index, changes.get(index).cloned()))
         });
-        for (i, (style_index, metric, index)) in series.enumerate() {
+        for (i, (style_index, metric, index, change)) in series.enumerate() {
             let color = colors
                 .get(style_index)
                 .map(Color::to_rgba)
@@ -335,11 +337,14 @@ pub fn render(
             } else {
                 format!("{} [{}]", metric.name, index + 1)
             };
-            let caption = format!(
+            let mut caption = format!(
                 "{name}  ·  {min}–{max}   |   {} on {}",
                 value.0[index],
                 latest.format("%d %b %Y")
             );
+            if let Some(change) = change {
+                caption.push_str(&format!("   |   Change {change}"));
+            }
             heading.draw(&Text::new(
                 caption,
                 (52, y - 10),
@@ -349,13 +354,7 @@ pub fn render(
                 .ratings
                 .range(start..=end)
                 .map(|(&date, (value, _))| (timeline.x(date), value.0[index]));
-            for (a, b) in points
-                .clone()
-                .zip(points.clone().skip(1))
-                .filter(|(a, b)| b.0 - a.0 == 1.0)
-            {
-                chart.draw_series([PathElement::new([a, b], color.stroke_width(2))])?;
-            }
+            chart.draw_series(LineSeries::new(points.clone(), color.stroke_width(2)))?;
             if style_index % 2 == 0 {
                 heading.draw(&Circle::new((32, y), 6, color.stroke_width(2)))?;
                 chart.draw_series(points.map(|p| Circle::new(p, 6, color.stroke_width(2))))?;

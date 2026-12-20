@@ -119,8 +119,16 @@ fit the same bounds. The chart labels the lines by position, so Blood pressure
 table and text summary keep the values together as `13:8`.
 
 Recording a rating again replaces the value for that date. As with weight, omit
-the note to keep it or pass `""` to clear it. A zero is a recorded score. Skipped
-dates leave gaps. Events append, so several can share a date. To correct an
+the note to keep it or pass `""` to clear it. A zero is a recorded score. The chart joins
+successive readings with a straight line across skipped dates. Only recorded
+values get markers or entries in the log.
+
+The legend and text summary show the percentage change from the first to the
+last reading in the selected period, using the absolute starting value as the
+denominator. For the example above, the changes are +4.0% and +6.7%. A zero
+starting value gives `N/A`. A single reading shows no change figure.
+
+Events append, so several can share a date. To correct an
 event, edit its row in the Events table.
 
 Chart panels follow the order of the tables in the Markdown file. Move a
