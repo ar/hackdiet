@@ -5,7 +5,11 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{Datelike, NaiveDate, Weekday};
-use plotters::{element::DashedPathElement, prelude::*};
+use plotters::{
+    element::DashedPathElement,
+    prelude::*,
+    style::text_anchor::{HPos, Pos, VPos},
+};
 use std::{collections::BTreeMap, env, io::Write, path::Path};
 
 pub fn supported() -> bool {
@@ -320,36 +324,62 @@ pub fn render(
             RGBColor(34, 128, 96),
             RGBColor(178, 94, 45),
         ];
-        let series = group.iter().flat_map(|&(style, metric)| {
+        // Measure each column once so different reading widths don't shift dates or changes.
+        let font = ("sans-serif", 21).into_font().color(&ink);
+        let mut widths = [0; 3];
+        let mut rows = Vec::new();
+        for &(style, metric) in group {
             let changes = stats::metric_changes(metric, start, end);
-            (0..metric.components())
-                .map(move |index| (style + index, metric, index, changes.get(index).cloned()))
-        });
-        for (i, (style_index, metric, index, change)) in series.enumerate() {
+            let (latest, (value, _)) = metric.ratings.range(start..=end).next_back().unwrap();
+            for index in 0..metric.components() {
+                let name = if metric.components() == 1 {
+                    metric.name.clone()
+                } else {
+                    format!("{} [{}]", metric.name, index + 1)
+                };
+                let fields = [
+                    format!("{name}  ·  {min}–{max}   |"),
+                    value.0[index].to_string(),
+                    format!("on {}", latest.format("%d %b %Y")),
+                ];
+                for (width, field) in widths.iter_mut().zip(&fields) {
+                    *width = (*width).max(heading.estimate_text_size(field, &font)?.0 as i32);
+                }
+                rows.push((
+                    style + index,
+                    metric,
+                    index,
+                    fields,
+                    changes.get(index).cloned(),
+                ));
+            }
+        }
+        let value_right = 52 + widths[0] + 16 + widths[1];
+        let date_x = value_right + 6;
+        let change_x = date_x + widths[2] + 16;
+        let number_font = font.clone().pos(Pos::new(HPos::Right, VPos::Top));
+        for (i, (style_index, metric, index, [label, value, date], change)) in
+            rows.into_iter().enumerate()
+        {
             let color = colors
                 .get(style_index)
                 .map(Color::to_rgba)
                 .unwrap_or_else(|| Palette99::pick(style_index).to_rgba());
             let y = 19 + i as i32 * 30;
-            let (latest, (value, _)) = metric.ratings.range(start..=end).next_back().unwrap();
-            let name = if metric.components() == 1 {
-                metric.name.clone()
-            } else {
-                format!("{} [{}]", metric.name, index + 1)
-            };
-            let mut caption = format!(
-                "{name}  ·  {min}–{max}   |   {} on {}",
-                value.0[index],
-                latest.format("%d %b %Y")
-            );
-            if let Some(change) = change {
-                caption.push_str(&format!("   |   Change {change}"));
-            }
+            heading.draw(&Text::new(label, (52, y - 10), font.clone()))?;
             heading.draw(&Text::new(
-                caption,
-                (52, y - 10),
-                ("sans-serif", 21).into_font().color(&ink),
+                value,
+                (value_right, y - 10),
+                number_font.clone(),
             ))?;
+            heading.draw(&Text::new(date, (date_x, y - 10), font.clone()))?;
+            if let Some(change) = change {
+                heading.draw(&Text::new(
+                    format!("|   Change {change}"),
+                    (change_x, y - 10),
+                    font.clone(),
+                ))?;
+            }
             let points = metric
                 .ratings
                 .range(start..=end)
