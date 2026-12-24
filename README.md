@@ -113,7 +113,7 @@ hackdiet metric bp 13:8
 hackdiet metric bp:13:8 en:4
 ```
 
-The first reading sets the number of values for that metric. Each value must
+By default, the first reading sets the number of values for that metric. Each value must
 fit the same bounds. The chart labels the lines by position, so Blood pressure
 [1] tracks 12.5 then 13, and Blood pressure [2] tracks 7.5 then 8. The Markdown
 table and text summary keep the values together as `13:8`.
@@ -129,6 +129,19 @@ The log accepts values from 0 to 10. The chart starts at 3–7 and expands
 either end as needed to include every reading in the selected period. Use
 increasing integer limits within the accepted range, separated by an en dash.
 Omit the brackets to display the full accepted range.
+
+To draw a horizontal dotted line, append `target=6` to the heading, after
+the optional display range. For multiple values, give one target per value
+in the same order as the readings.
+
+```markdown
+## Metric: scores — Scores (0–10) [3–7] target=6:4.5
+```
+
+Each dotted line matches its series color. The legend shows the target, and
+the chart expands to include it. Targets must fit the accepted range and
+set the number of values expected in each reading. They do not affect trends
+or percentage changes.
 
 Recording a rating again replaces the value for that date. As with weight, omit
 the note to keep it or pass `""` to clear it. A zero is a recorded score. The chart joins

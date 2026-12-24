@@ -390,3 +390,24 @@ fn display_range_survives_edits_without_changing_validation() {
         assert!(!run(dir.path(), &["--no-graph"]).status.success());
     }
 }
+
+#[test]
+fn targets_validate_and_round_trip_without_a_display_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hackdiet.md");
+    let heading = "## Metric: scores — Scores (0–10) target=6:4.5";
+    fs::write(
+        &path,
+        format!("{heading}\n\n| Date | Value | Note |\n|---|---|---|\n"),
+    )
+    .unwrap();
+    assert!(!run(dir.path(), &["metric", "scores", "5"]).status.success());
+    ok(dir.path(), &["metric", "scores", "5:3"]);
+    ok(dir.path(), &["--png", "targets.png"]);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains(heading));
+    for invalid in ["6", "6:11", "6:", "bad:4"] {
+        fs::write(&path, saved.replace("6:4.5", invalid)).unwrap();
+        assert!(!run(dir.path(), &["--no-graph"]).status.success());
+    }
+}

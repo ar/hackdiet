@@ -80,8 +80,14 @@ impl<'a> Timeline<'a> {
     fn metric_bounds(&self, range: (i32, i32)) -> (f64, f64) {
         self.groups[&range]
             .iter()
-            .flat_map(|(_, metric)| metric.ratings.range(self.start..=self.end))
-            .flat_map(|(_, (rating, _))| &rating.0)
+            .flat_map(|(_, metric)| {
+                metric
+                    .ratings
+                    .range(self.start..=self.end)
+                    .map(|(_, (rating, _))| rating)
+                    .chain(metric.target.iter())
+            })
+            .flat_map(|rating| &rating.0)
             .fold(
                 (f64::from(range.0), f64::from(range.1)),
                 |(low, high), &value| (low.min(value.floor()), high.max(value.ceil())),
@@ -349,8 +355,13 @@ pub fn render(
                 } else {
                     format!("{} [{}]", metric.name, index + 1)
                 };
+                let target = metric
+                    .target
+                    .as_ref()
+                    .map(|rating| format!("  ·  Target {}", rating.0[index]))
+                    .unwrap_or_default();
                 let fields = [
-                    format!("{name}  ·  {min}–{max}   |"),
+                    format!("{name}  ·  {min}–{max}{target}   |"),
                     value.0[index].to_string(),
                     format!("on {}", latest.format("%d %b %Y")),
                 ];
@@ -390,6 +401,15 @@ pub fn render(
                     format!("|   Change {change}"),
                     (change_x, y - 10),
                     font.clone(),
+                ))?;
+            }
+            if let Some(target) = &metric.target {
+                let value = target.0[index];
+                chart.draw_series(DottedLineSeries::new(
+                    [(x_range.start, value), (x_range.end, value)].into_iter(),
+                    4,
+                    9,
+                    move |point| Circle::new(point, 2, color.mix(0.7).filled()),
                 ))?;
             }
             let points = metric
@@ -774,6 +794,17 @@ mod tests {
             Timeline::new(&log, date, next).metric_bounds(range),
             (54., 184.)
         );
+    }
+
+    #[test]
+    fn targets_expand_the_display_range_without_adding_readings() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        writeln!(file, "## Metric: scores — Scores (0–10) [3–7] target=8.5:2\n\n| Date | Value | Note |\n|---|---|---|\n| {date} | 6:4 | |").unwrap();
+        let log = Log::read(file.path()).unwrap();
+        let timeline = Timeline::new(&log, date, date);
+        assert_eq!(timeline.metric_bounds((3, 7)), (2., 9.));
+        assert_eq!(log.metrics["scores"].ratings.len(), 1);
     }
 
     #[test]

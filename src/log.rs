@@ -37,6 +37,7 @@ pub struct Metric {
     pub name: String,
     pub min: i32,
     pub max: i32,
+    pub target: Option<Rating>,
     pub display_range: (i32, i32),
     pub ratings: BTreeMap<NaiveDate, (Rating, String)>,
 }
@@ -65,16 +66,17 @@ impl Metric {
             name: name.trim().into(),
             min,
             max,
+            target: None,
             display_range: (min, max),
             ratings: BTreeMap::new(),
         })
     }
 
     pub fn components(&self) -> usize {
-        self.ratings
-            .values()
-            .next()
-            .map_or(1, |(rating, _)| rating.0.len())
+        self.target
+            .as_ref()
+            .or_else(|| self.ratings.values().next().map(|(rating, _)| rating))
+            .map_or(1, |rating| rating.0.len())
     }
 
     pub fn parse_rating(&self, input: &str) -> Result<Rating> {
@@ -92,7 +94,8 @@ impl Metric {
             }
             values.push(value);
         }
-        if !self.ratings.is_empty() && values.len() != self.components() {
+        if (self.target.is_some() || !self.ratings.is_empty()) && values.len() != self.components()
+        {
             return Err(format!(
                 "{} expects {} value(s) per rating",
                 self.name,
@@ -202,6 +205,12 @@ impl Log {
                     .split_once(" — ")
                     .ok_or("Invalid metric heading")?;
                 let detail = detail.trim_end();
+                let (detail, target) = detail
+                    .rsplit_once(' ')
+                    .and_then(|(prefix, suffix)| {
+                        suffix.strip_prefix("target=").map(|v| (prefix, Some(v)))
+                    })
+                    .unwrap_or((detail, None));
                 let (detail, display) = match detail.strip_suffix(']') {
                     Some(s) => {
                         let (detail, range) = s.rsplit_once(" [").ok_or("Expected [MIN–MAX]")?;
@@ -223,6 +232,9 @@ impl Log {
                         .into());
                     }
                     metric.display_range = (low, high);
+                }
+                if let Some(value) = target {
+                    metric.target = Some(metric.parse_rating(value)?);
                 }
                 if metrics.insert(code.to_owned(), metric).is_some() {
                     return Err(format!("Duplicate metric code: {code}").into());
