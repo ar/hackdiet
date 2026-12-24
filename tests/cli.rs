@@ -367,3 +367,26 @@ fn yesterday_metric_chart_matches_reopening_the_log() {
     let summary = ok(dir, &["--date", &old, "metric", "en", "1"]);
     assert!(summary.contains(&format!("1 ({old})")));
 }
+
+#[test]
+fn display_range_survives_edits_without_changing_validation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hackdiet.md");
+    let heading = "## Metric: score — Score (0–250) [60–180]";
+    fs::write(
+        &path,
+        format!("{heading}\n\n| Date | Value | Note |\n|---|---|---|\n"),
+    )
+    .unwrap();
+    ok(dir.path(), &["metric", "score", "190:55"]);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains(heading));
+    assert!(saved.contains("190:55"));
+    assert!(!run(dir.path(), &["metric", "score", "251:55"])
+        .status
+        .success());
+    for invalid in ["180–60", "60–60", "60–251", "–180"] {
+        fs::write(&path, saved.replace("60–180", invalid)).unwrap();
+        assert!(!run(dir.path(), &["--no-graph"]).status.success());
+    }
+}

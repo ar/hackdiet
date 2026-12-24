@@ -49,12 +49,12 @@ impl<'a> Timeline<'a> {
                 Section::Events => panels.push(Panel::Events),
                 Section::Metric(code) => {
                     let metric = &log.metrics[code];
-                    let range = (metric.min, metric.max);
+                    let range = metric.display_range;
                     let next_style = style_indices.entry(range).or_default();
                     if metric.ratings.range(start..=end).next().is_some() {
                         let group = groups.entry(range).or_default();
                         if group.is_empty() {
-                            panels.push(Panel::Metrics(metric.min, metric.max));
+                            panels.push(Panel::Metrics(range.0, range.1));
                         }
                         group.push((*next_style, metric));
                     }
@@ -75,6 +75,17 @@ impl<'a> Timeline<'a> {
             groups,
             events,
         }
+    }
+
+    fn metric_bounds(&self, range: (i32, i32)) -> (f64, f64) {
+        self.groups[&range]
+            .iter()
+            .flat_map(|(_, metric)| metric.ratings.range(self.start..=self.end))
+            .flat_map(|(_, (rating, _))| &rating.0)
+            .fold(
+                (f64::from(range.0), f64::from(range.1)),
+                |(low, high), &value| (low.min(value.floor()), high.max(value.ceil())),
+            )
     }
 
     fn x(&self, date: NaiveDate) -> f64 {
@@ -299,6 +310,7 @@ pub fn render(
     }
     for (&(min, max), group) in &timeline.groups {
         let area = &areas[&Panel::Metrics(min, max)];
+        let (min, max) = timeline.metric_bounds((min, max));
         let (heading, panel) = area.split_vertically(legend_height(group) + 12);
         let mut chart = ChartBuilder::on(&panel)
             .margin(MARGIN)
@@ -306,7 +318,7 @@ pub fn render(
             .x_label_area_size(50)
             .y_label_area_size(Y_AXIS)
             .right_y_label_area_size(right_axis)
-            .build_cartesian_2d(x_range.clone(), f64::from(min)..f64::from(max))?;
+            .build_cartesian_2d(x_range.clone(), min..max)?;
         chart
             .configure_mesh()
             .x_labels(7)
@@ -317,7 +329,7 @@ pub fn render(
             .disable_x_mesh()
             .max_light_lines(0)
             .draw()?;
-        timeline.guides(&mut chart, min.into(), max.into(), true)?;
+        timeline.guides(&mut chart, min, max, true)?;
         let colors = [
             RGBColor(30, 109, 155),
             RGBColor(155, 71, 132),
@@ -742,6 +754,26 @@ mod tests {
             .map(|(_, metric)| metric.name.as_str())
             .collect();
         assert_eq!(names, ["z", "a"]);
+    }
+
+    #[test]
+    fn display_bounds_expand_for_visible_readings_across_the_panel() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let next = date.succ_opt().unwrap();
+        for (code, reading) in [("a", "183.2:80"), ("b", "120:54.9")] {
+            writeln!(file, "## Metric: {code} — {code} (0–250) [60–180]\n\n| Date | Value | Note |\n|---|---|---|\n| {date} | 100:90 | |\n| {next} | {reading} | |\n").unwrap();
+        }
+        let log = Log::read(file.path()).unwrap();
+        let range = (60, 180);
+        assert_eq!(
+            Timeline::new(&log, date, date).metric_bounds(range),
+            (60., 180.)
+        );
+        assert_eq!(
+            Timeline::new(&log, date, next).metric_bounds(range),
+            (54., 184.)
+        );
     }
 
     #[test]

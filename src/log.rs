@@ -37,7 +37,15 @@ pub struct Metric {
     pub name: String,
     pub min: i32,
     pub max: i32,
+    pub display_range: (i32, i32),
     pub ratings: BTreeMap<NaiveDate, (Rating, String)>,
+}
+
+fn parse_range(range: &str) -> Result<(i32, i32)> {
+    let (min, max) = range
+        .split_once('–')
+        .ok_or("Expected metric range MIN–MAX")?;
+    Ok((min.parse()?, max.parse()?))
 }
 
 impl Metric {
@@ -57,6 +65,7 @@ impl Metric {
             name: name.trim().into(),
             min,
             max,
+            display_range: (min, max),
             ratings: BTreeMap::new(),
         })
     }
@@ -192,15 +201,29 @@ impl Log {
                 let (code, detail) = declaration
                     .split_once(" — ")
                     .ok_or("Invalid metric heading")?;
+                let detail = detail.trim_end();
+                let (detail, display) = match detail.strip_suffix(']') {
+                    Some(s) => {
+                        let (detail, range) = s.rsplit_once(" [").ok_or("Expected [MIN–MAX]")?;
+                        (detail, Some(parse_range(range)?))
+                    }
+                    None => (detail, None),
+                };
                 let (name, range) = detail
-                    .trim_end()
                     .strip_suffix(')')
                     .and_then(|s| s.rsplit_once(" ("))
                     .ok_or("Missing metric range")?;
-                let (min, max) = range
-                    .split_once('–')
-                    .ok_or("Expected metric range MIN–MAX")?;
-                let metric = Metric::new(code, name, min.parse()?, max.parse()?)?;
+                let (min, max) = parse_range(range)?;
+                let mut metric = Metric::new(code, name, min, max)?;
+                if let Some((low, high)) = display {
+                    if low < min || low >= high || high > max {
+                        return Err(format!(
+                            "Metric {code} needs an increasing display range within {min}–{max}"
+                        )
+                        .into());
+                    }
+                    metric.display_range = (low, high);
+                }
                 if metrics.insert(code.to_owned(), metric).is_some() {
                     return Err(format!("Duplicate metric code: {code}").into());
                 }

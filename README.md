@@ -118,6 +118,18 @@ fit the same bounds. The chart labels the lines by position, so Blood pressure
 [1] tracks 12.5 then 13, and Blood pressure [2] tracks 7.5 then 8. The Markdown
 table and text summary keep the values together as `13:8`.
 
+To zoom in on a typical range, append an optional display range to the metric
+heading in Markdown. For example, to focus on the middle of a workload scale, use
+
+```markdown
+## Metric: load — Workload (0–10) [3–7]
+```
+
+The log accepts values from 0 to 10. The chart starts at 3–7 and expands
+either end as needed to include every reading in the selected period. Use
+increasing integer limits within the accepted range, separated by an en dash.
+Omit the brackets to display the full accepted range.
+
 Recording a rating again replaces the value for that date. As with weight, omit
 the note to keep it or pass `""` to clear it. A zero is a recorded score. The chart joins
 successive readings with a straight line across skipped dates. Only recorded
@@ -132,7 +144,7 @@ Events append, so several can share a date. To correct an
 event, edit its row in the Events table.
 
 Chart panels follow the order of the tables in the Markdown file. Move a
-section, including its table, to move its panel. Metrics with identical bounds
+section, including its table, to move its panel. Metrics with identical display ranges
 share a panel at the position of the first metric with a rating in the selected
 period. Its legend follows the same table order. Other ranges
 get their own panels. All panels share the same date axis.
